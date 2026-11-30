@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends
 from core.access import allow
 from core.db import transaction
-from domain import firing_plan, kiln_inventory as kilns, loading_desk, permit_book
+from domain import actual_weight, firing_plan, kiln_inventory as kilns, loading_desk, permit_book
 
 router = APIRouter(tags=["Community kiln scheduling"])
 
@@ -24,7 +24,34 @@ def slot(code: kilns.Code, _user=Depends(allow())):
     with transaction() as conn:
         row = kilns.slot(conn,code)
         card = conn.execute("SELECT * FROM firing_cards WHERE slot=%s", (code,)).fetchone()
-        return {"slot": row, "shelves": loading_desk.ledger(conn,code), "card": card}
+        card_shelves = conn.execute("SELECT * FROM card_shelves WHERE slot=%s ORDER BY shelf", (code,)).fetchall()
+        weighings = conn.execute(
+            "SELECT shelf,mass_g,weigh_ref,recorded_by,recorded_at FROM shelf_weighings "
+            "WHERE slot=%s ORDER BY shelf, id", (code,),
+        ).fetchall()
+        return {
+            "slot": row,
+            "shelves": loading_desk.ledger(conn,code),
+            "card": card,
+            "card_shelves": card_shelves,
+            "weighings": weighings,
+            "forecast": actual_weight.forecast(conn, code),
+        }
+
+
+@router.post("/slots/{code}/weighings", status_code=201)
+@router.post("/slots/{code}/weights", status_code=201, include_in_schema=False)
+def weigh(code: kilns.Code, data: actual_weight.WeighInput, user=Depends(allow("operator","admin"))):
+    with transaction() as conn:
+        return actual_weight.weigh(conn, code, data, user["username"])
+
+
+@router.post("/permits/{code}/weighings", status_code=201)
+@router.post("/permits/{code}/weights", status_code=201, include_in_schema=False)
+def weigh_on_permit(code: kilns.Code, data: actual_weight.WeighInput, user=Depends(allow("operator","admin"))):
+    with transaction() as conn:
+        permit = permit_book.load(conn, code)
+        return actual_weight.weigh(conn, permit["slot"], data, user["username"], permit_code=code)
 
 
 @router.post("/placements", status_code=202)

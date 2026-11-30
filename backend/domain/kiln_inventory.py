@@ -47,8 +47,9 @@ def reserve_time(conn, data):
     if data.lights_at.tzinfo is None:
         raise DomainError(422, "Firing slot requires an explicit time offset")
     return conn.execute(
-        "INSERT INTO firing_slots(code,kiln,lights_at,setpoint_c,soak_min) "
-        "VALUES (%(code)s,%(kiln)s,%(lights_at)s,%(setpoint_c)s,%(soak_min)s) RETURNING *", data.model_dump(),
+        "INSERT INTO firing_slots(code,kiln,lights_at,setpoint_c,soak_min,original_setpoint_c) "
+        "VALUES (%(code)s,%(kiln)s,%(lights_at)s,%(setpoint_c)s,%(soak_min)s,%(setpoint_c)s) RETURNING *",
+        data.model_dump(),
     ).fetchone()
 
 

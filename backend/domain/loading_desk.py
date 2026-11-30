@@ -1,7 +1,7 @@
 """Witness actual per-shelf placement before signing the shared slot's handoff."""
 from pydantic import BaseModel, Field
 from core.errors import DomainError
-from domain import kiln_inventory as kilns, permit_book
+from domain import actual_weight, kiln_inventory as kilns, permit_book
 
 
 class LoadWitness(BaseModel):
@@ -37,13 +37,30 @@ def observe(conn, code, data, actor):
 
 
 def acknowledge(conn, slot, data, actor):
-    kilns.slot(conn, slot, change=True)
+    firing = kilns.slot(conn, slot, change=True)
     reservations = ledger(conn, slot)
     if not reservations or any(r["witness_ref"] is None for r in reservations):
         raise DomainError(409, "Each permitted shelf must have a live loading witness")
+    outlook = actual_weight.settle_locked(conn, firing)
+    if outlook["status"] != "ready" or any(
+            s.get("within_required") is not True for s in outlook["shelves"]):
+        raise DomainError(409, "Handoff cannot be signed until every permitted shelf's actual weight quotes a slot setpoint")
+    frozen = list(outlook["shelves"])
     row = conn.execute(
-        "INSERT INTO firing_cards(slot,card_ref,acknowledged_by) VALUES (%s,%s,%s) RETURNING *",
-        (slot,data.card_ref,actor),
+        "INSERT INTO firing_cards(slot,card_ref,acknowledged_by,setpoint_c,soak_min,original_setpoint_c) "
+        "VALUES (%s,%s,%s,%s,%s,%s) RETURNING *",
+        (slot,data.card_ref,actor,outlook["setpoint_c"],outlook["soak_min"],outlook["original_setpoint_c"]),
     ).fetchone()
-    conn.execute("UPDATE firing_slots SET ready=true WHERE code=%s", (slot,))
+    for reservation in conn.execute(
+            "SELECT shelf,ware FROM reserved_shelves WHERE slot=%s ORDER BY shelf", (slot,)).fetchall():
+        item = kilns.ware(conn, reservation["ware"])
+        estimate = next(s for s in frozen if s["shelf"] == reservation["shelf"])
+        conn.execute(
+            "INSERT INTO card_shelves(slot,shelf,ware,mass_g,pieces,estimated_c,within_required) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (slot,reservation["shelf"],reservation["ware"],estimate["mass_g"],item["pieces"],
+             estimate["estimated_c"],estimate["within_required"]),
+        )
+    conn.execute("UPDATE firing_slots SET ready=true, setpoint_c=%s WHERE code=%s",
+                 (outlook["setpoint_c"], slot))
     return row

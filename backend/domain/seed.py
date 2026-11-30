@@ -9,8 +9,8 @@ def seed(conn):
         "ON CONFLICT DO NOTHING"
     )
     conn.execute(
-        "INSERT INTO firing_slots(code,kiln,lights_at,setpoint_c,soak_min) VALUES "
-        "('SHIFT-PM','KILN-IX','2026-12-02 13:45:00+00',1020,20) ON CONFLICT DO NOTHING"
+        "INSERT INTO firing_slots(code,kiln,lights_at,setpoint_c,soak_min,original_setpoint_c) VALUES "
+        "('SHIFT-PM','KILN-IX','2026-12-02 13:45:00+00',1020,20,1020) ON CONFLICT DO NOTHING"
     )
     conn.execute("INSERT INTO incompatible_glazes(first_glaze,second_glaze) VALUES ('clear','salt') ON CONFLICT DO NOTHING")
     for shelf, offset in (("TOP",4),("LOW",-9)):

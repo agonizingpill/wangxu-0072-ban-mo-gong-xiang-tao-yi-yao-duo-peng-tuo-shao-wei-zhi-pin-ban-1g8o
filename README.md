@@ -18,4 +18,8 @@ curl http://127.0.0.1:18651/health
 5. 值班员按许可在非重复托盘上见证 TOP 放 6 件、LOW 放 4 件。错架、错件或少一件都阻断。
 6. 见证到齐后，主管签装载交接卡。系统仅生成模拟排班与装载凭据。
 
+## 实重复核与整度炉温
+
+托盘装上架才知道实重。许可上的各架称齐后，系统沿用架位和保温时长，按实重在热史覆盖范围内找各批估温都合格的整度炉温，选离原设定最近的，同距取低。`POST /permits/{permit}/weighings`（或 `POST /slots/{slot}/weighings`）每架记一次实重，`weigh_ref` 为客户端幂等键：同次复称断线重试返回 `duplicate: true` 且不重复入账，改重量的复称要用新 `weigh_ref` 并作废旧估温。复称和签卡同时提交时复称先记上；任何一架超承重、超热史或找不到共同炉温就 `blocked`，交接卡 `POST /slots/{slot}/ready` 缓签并被 409 拒绝。卡先签好则封存签字时的炉温、实重和各架估温，之后不能复称。`GET /slots/{slot}` 返回 `forecast`（炉温、各架实重与估温）、`weighings` 和卡上封存的 `card_shelves`，供炉班核对。
+
 后端由 Python 3.11/FastAPI、PostgreSQL、Redis、worker、Nginx 组成五服务。源码在 `backend/domain`，业务迁移在 `backend/migrations`，种子用 `backend/scripts/seed_demo.py`。角色见 `001_core.sql`，釉族与状态见 `kiln_inventory.py` 和业务迁移。本地安装 `backend/requirements.txt` 后配置数据库、Redis、JWT，并在 `backend` 运行 `uvicorn main:app` 和 `python -m core.queue_worker`。许可证见 [LICENSE](LICENSE)。

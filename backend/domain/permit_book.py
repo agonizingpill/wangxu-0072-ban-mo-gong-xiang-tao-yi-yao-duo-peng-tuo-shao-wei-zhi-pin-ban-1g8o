@@ -1,7 +1,7 @@
 """Allocate actual shelves atomically and prevent conflicting neighbouring glazed ware."""
 from pydantic import BaseModel
 from core.errors import DomainError
-from domain import firing_plan, kiln_inventory as kilns
+from domain import actual_weight, firing_plan, kiln_inventory as kilns
 
 
 class PermitInput(BaseModel):
@@ -30,6 +30,7 @@ def issue(conn, study, data, actor):
         conn.execute("INSERT INTO reserved_shelves(slot,shelf,ware,permit) VALUES (%s,%s,%s,%s)",
                      (firing["code"],p["shelf"],p["ware"],data.code))
     conn.execute("UPDATE placement_studies SET phase='permitted' WHERE code=%s", (study,))
+    actual_weight.invalidate(conn, firing["code"])
     return permit
 
 
